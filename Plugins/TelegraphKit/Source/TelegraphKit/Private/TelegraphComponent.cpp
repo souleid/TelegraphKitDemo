@@ -31,7 +31,7 @@ void UTelegraphComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-FTransform UTelegraphComponent::BuildOrigin(FName Socket, const FVector& LocalOffset) const
+FTransform UTelegraphComponent::BuildOrigin(FName Socket, const FVector& LocalOffset, float YawOffset) const
 {
 	const AActor* Owner = GetOwner();
 	if (!Owner)
@@ -52,15 +52,20 @@ FTransform UTelegraphComponent::BuildOrigin(FName Socket, const FVector& LocalOf
 		}
 	}
 
-	Base.AddToTranslation(Base.TransformVector(LocalOffset));
-
-	// Telegraphs are ground shapes. Keeping only yaw means a boss that leans mid-swing
-	// does not tip its marking off the floor, and the decal projection stays vertical.
+	// Telegraphs are ground shapes, so pitch and roll are discarded: a boss that leans
+	// mid-swing must not tip its marking off the floor, and the decal has to keep
+	// projecting straight down. Yaw is the only rotation that means anything here, which
+	// is why the knob exposed to animators is yaw and nothing else.
 	FRotator Rotation = Base.Rotator();
 	Rotation.Pitch = 0.f;
 	Rotation.Roll = 0.f;
+	Rotation.Yaw += YawOffset;
 
-	return FTransform(Rotation, Base.GetLocation(), FVector::OneVector);
+	// Offset is applied after the aim, in the shape's own frame - so pushing a cone
+	// forward sends it out along where it points, not along where the boss happens to face.
+	const FVector Location = Base.GetLocation() + Rotation.RotateVector(LocalOffset);
+
+	return FTransform(Rotation, Location, FVector::OneVector);
 }
 
 FTelegraphHandle UTelegraphComponent::BeginTelegraph(
@@ -69,7 +74,8 @@ FTelegraphHandle UTelegraphComponent::BeginTelegraph(
 	const FTelegraphStyle& Style,
 	float Duration,
 	FName Socket,
-	const FVector& LocalOffset)
+	const FVector& LocalOffset,
+	float YawOffset)
 {
 	FTelegraphHandle Handle;
 
@@ -85,12 +91,12 @@ FTelegraphHandle UTelegraphComponent::BeginTelegraph(
 		Subsystem->End(*Existing);
 	}
 
-	Handle = Subsystem->Begin(Shape, BuildOrigin(Socket, LocalOffset), Duration, Style);
+	Handle = Subsystem->Begin(Shape, BuildOrigin(Socket, LocalOffset, YawOffset), Duration, Style);
 	ActiveTelegraphs.Add(Key, Handle);
 	return Handle;
 }
 
-void UTelegraphComponent::UpdateTelegraph(const UObject* Key, const FTelegraphShape& Shape, FName Socket, const FVector& LocalOffset)
+void UTelegraphComponent::UpdateTelegraph(const UObject* Key, const FTelegraphShape& Shape, FName Socket, const FVector& LocalOffset, float YawOffset)
 {
 	UTelegraphSubsystem* Subsystem = UTelegraphSubsystem::Get(this);
 	const FTelegraphHandle* Handle = Key ? ActiveTelegraphs.Find(Key) : nullptr;
@@ -99,7 +105,7 @@ void UTelegraphComponent::UpdateTelegraph(const UObject* Key, const FTelegraphSh
 		return;
 	}
 
-	Subsystem->Move(*Handle, BuildOrigin(Socket, LocalOffset));
+	Subsystem->Move(*Handle, BuildOrigin(Socket, LocalOffset, YawOffset));
 }
 
 void UTelegraphComponent::EndTelegraph(const UObject* Key, bool bResolve)
@@ -149,7 +155,7 @@ void UTelegraphComponent::ResolveInternal(const FTelegraphHandle& Handle)
 	}
 }
 
-void UTelegraphComponent::PlayTelegraph(const FTelegraphShape& Shape, const FTelegraphStyle& Style, float Duration, FName Socket)
+void UTelegraphComponent::PlayTelegraph(const FTelegraphShape& Shape, const FTelegraphStyle& Style, float Duration, FName Socket, float YawOffset)
 {
 	UWorld* World = GetWorld();
 	UTelegraphSubsystem* Subsystem = UTelegraphSubsystem::Get(this);
@@ -159,7 +165,7 @@ void UTelegraphComponent::PlayTelegraph(const FTelegraphShape& Shape, const FTel
 	}
 
 	Subsystem->End(OneShotHandle);
-	OneShotHandle = Subsystem->Begin(Shape, BuildOrigin(Socket, FVector::ZeroVector), Duration, Style);
+	OneShotHandle = Subsystem->Begin(Shape, BuildOrigin(Socket, FVector::ZeroVector, YawOffset), Duration, Style);
 
 	World->GetTimerManager().ClearTimer(OneShotTimer);
 	World->GetTimerManager().SetTimer(

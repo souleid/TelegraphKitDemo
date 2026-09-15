@@ -49,20 +49,24 @@ public:
 		const FTelegraphStyle& Style,
 		float Duration,
 		FName Socket,
-		const FVector& LocalOffset);
+		const FVector& LocalOffset,
+		float YawOffset);
 
 	/** Re-place a live telegraph against the owner's current transform. */
-	void UpdateTelegraph(const UObject* Key, const FTelegraphShape& Shape, FName Socket, const FVector& LocalOffset);
+	void UpdateTelegraph(const UObject* Key, const FTelegraphShape& Shape, FName Socket, const FVector& LocalOffset, float YawOffset);
 
 	/** Take the telegraph down, optionally running the hit query first. */
 	void EndTelegraph(const UObject* Key, bool bResolve);
 
 	/** Blueprint-facing one-shot: show a shape for Duration, then resolve. */
 	UFUNCTION(BlueprintCallable, Category = "Telegraph")
-	void PlayTelegraph(const FTelegraphShape& Shape, const FTelegraphStyle& Style, float Duration, FName Socket);
+	void PlayTelegraph(const FTelegraphShape& Shape, const FTelegraphStyle& Style, float Duration, FName Socket, float YawOffset = 0.f);
 
-	/** Shape origin for this owner: socket transform when named, actor transform otherwise, flattened to the ground plane. */
-	FTransform BuildOrigin(FName Socket, const FVector& LocalOffset) const;
+	/**
+	 * Shape origin for this owner: socket transform when named, actor transform otherwise,
+	 * flattened to the ground plane and aimed by YawOffset.
+	 */
+	FTransform BuildOrigin(FName Socket, const FVector& LocalOffset, float YawOffset) const;
 
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

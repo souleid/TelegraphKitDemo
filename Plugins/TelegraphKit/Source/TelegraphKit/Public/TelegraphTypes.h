@@ -72,11 +72,22 @@ struct TELEGRAPHKIT_API FTelegraphShape
 	float Width = 200.f;
 
 	/**
-	 * Vertical reach of the decal projection box. Keep this generous - it is what
-	 * lets the marking hug stairs and slopes instead of being clipped flat.
+	 * How far the decal projection reaches below the origin. Keep this generous - it is
+	 * what lets the marking hug stairs and slopes instead of being clipped flat.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Telegraph", meta = (ClampMin = "1.0"))
 	float ProjectionHeight = 400.f;
+
+	/**
+	 * How far the projection reaches above the origin. Deliberately small.
+	 *
+	 * A telegraph marks the ground, and the projection box paints everything inside it.
+	 * Reach upward and the first thing it finds is the character that cast it, wearing its
+	 * own warning. A few centimetres is enough to catch a step or a kerb the origin sits
+	 * just below; past that there is nothing up there worth marking.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Telegraph", meta = (ClampMin = "0.0"))
+	float ProjectionAbove = 40.f;
 
 	/** Half-size of the square that bounds this shape. Drives decal extent and material normalisation. */
 	float GetBoundingHalfExtent() const;
@@ -173,7 +184,10 @@ public:
 		const TArray<AActor*>& IgnoredActors,
 		TArray<AActor*>& OutActors);
 
-	/** Draw the shape with debug lines. Used by the demo to prove decal and hit test agree. */
+	/**
+	 * Draw the shape with debug lines - the authoritative one, traced from the same
+	 * predicate the hit test uses. Duration <= 0 draws for a single frame.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Telegraph", meta = (WorldContext = "WorldContextObject"))
 	static void DrawDebugShape(
 		const UObject* WorldContextObject,

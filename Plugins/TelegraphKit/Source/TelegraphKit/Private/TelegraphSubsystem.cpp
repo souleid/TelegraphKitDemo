@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "TelegraphKit.h"
 #include "TelegraphSettings.h"
 
 namespace
@@ -17,7 +18,12 @@ namespace
 	FTransform MakeDecalTransform(const FTelegraphShape& Shape, const FTransform& Origin)
 	{
 		const FVector2D CenterOffset = Shape.GetLocalCenterOffset();
-		const FVector Center = Origin.TransformPosition(FVector(CenterOffset.X, CenterOffset.Y, 0.f));
+		FVector Center = Origin.TransformPosition(FVector(CenterOffset.X, CenterOffset.Y, 0.f));
+
+		// Bias the box downward so it is mostly below the origin. Centred on the origin it
+		// would reach as far up as it does down, and paint the boss standing in it with its
+		// own warning. Projecting downward is the honest reading anyway: this marks ground.
+		Center.Z += (Shape.ProjectionAbove - Shape.ProjectionHeight) * 0.5f;
 
 		FRotator Rotation = Origin.Rotator();
 		Rotation.Pitch -= 90.f;
@@ -34,9 +40,19 @@ bool UTelegraphSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 		return false;
 	}
 
-	// Editor preview and thumbnail worlds have no business owning a decal pool.
 	const UWorld* World = Cast<UWorld>(Outer);
-	return World && (World->IsGameWorld());
+	if (!World)
+	{
+		return false;
+	}
+
+	// Game worlds, obviously. Editor preview worlds too, deliberately.
+	//
+	// The montage editor is where a telegraph's timing actually gets decided, so an
+	// animator dragging the notify bar should see the marking answer in the same window.
+	// Making them launch the game to check a half-second adjustment is how a feature like
+	// this quietly stops being used. Thumbnail and other worlds still get nothing.
+	return World->IsGameWorld() || World->WorldType == EWorldType::EditorPreview;
 }
 
 void UTelegraphSubsystem::Deinitialize()
@@ -67,22 +83,29 @@ AActor* UTelegraphSubsystem::GetOrCreatePoolActor()
 		return nullptr;
 	}
 
+	// No fixed Name: an editor preview world can still be holding one from an earlier open,
+	// and a name clash makes SpawnActor fail by returning null - which used to leave the
+	// whole system quietly doing nothing.
 	FActorSpawnParameters SpawnParams;
-	SpawnParams.Name = TEXT("TelegraphPool");
 	SpawnParams.ObjectFlags |= RF_Transient;
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
 	PoolActor = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, SpawnParams);
-	if (PoolActor)
+	if (!PoolActor)
 	{
-		USceneComponent* Root = NewObject<USceneComponent>(PoolActor, TEXT("Root"));
-		PoolActor->SetRootComponent(Root);
-		Root->RegisterComponent();
+		UE_LOG(LogTelegraph, Warning,
+			TEXT("Could not spawn the telegraph pool actor in world '%s'. No telegraphs will draw here."),
+			*World->GetName());
+		return nullptr;
+	}
+
+	USceneComponent* Root = NewObject<USceneComponent>(PoolActor, TEXT("Root"));
+	PoolActor->SetRootComponent(Root);
+	Root->RegisterComponent();
 
 #if WITH_EDITOR
-		PoolActor->SetActorLabel(TEXT("TelegraphPool"));
+	PoolActor->SetActorLabel(TEXT("TelegraphPool"));
 #endif
-	}
 
 	return PoolActor;
 }
@@ -132,7 +155,11 @@ void UTelegraphSubsystem::PlaceDecal(FSlot& Slot)
 	const float HalfExtent = FMath::Max(Slot.Shape.GetBoundingHalfExtent(), 1.f);
 
 	// DecalSize.X is the projection depth; Y and Z are the footprint on the surface.
-	Slot.Decal->DecalSize = FVector(Slot.Shape.ProjectionHeight, HalfExtent, HalfExtent);
+	// All three are half-extents, so the depth is half of the total reach - which
+	// MakeDecalTransform has already shifted downward off the origin.
+	const float HalfDepth = FMath::Max((Slot.Shape.ProjectionHeight + Slot.Shape.ProjectionAbove) * 0.5f, 1.f);
+
+	Slot.Decal->DecalSize = FVector(HalfDepth, HalfExtent, HalfExtent);
 	Slot.Decal->SetWorldTransform(MakeDecalTransform(Slot.Shape, Slot.Origin));
 }
 
@@ -162,10 +189,12 @@ FTelegraphHandle UTelegraphSubsystem::Begin(
 
 	if (!Slot.Decal)
 	{
+		// Registered first, then attached. SetupAttachment only applies during construction;
+		// for a component made at runtime it silently does nothing.
 		Slot.Decal = NewObject<UDecalComponent>(Pool);
-		Slot.Decal->SetupAttachment(Pool->GetRootComponent());
 		Slot.Decal->SetSortOrder(UTelegraphSettings::Get().DecalSortOrder);
 		Slot.Decal->RegisterComponent();
+		Slot.Decal->AttachToComponent(Pool->GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
 	}
 
 	const UTelegraphSettings& Settings = UTelegraphSettings::Get();
@@ -173,6 +202,18 @@ FTelegraphHandle UTelegraphSubsystem::Begin(
 	if (!SourceMaterial)
 	{
 		SourceMaterial = Cast<UMaterialInterface>(Settings.DefaultDecalMaterial.TryLoad());
+	}
+
+	if (!SourceMaterial)
+	{
+		static bool bWarned = false;
+		if (!bWarned)
+		{
+			bWarned = true;
+			UE_LOG(LogTelegraph, Warning,
+				TEXT("No telegraph decal material. Set one at Project Settings > Plugins > TelegraphKit > Default Decal Material. ")
+				TEXT("Shapes will still resolve, but nothing will be drawn."));
+		}
 	}
 
 	// One MID per slot, created once and reused for the life of the pool.
