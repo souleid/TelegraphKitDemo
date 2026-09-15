@@ -1,0 +1,19 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.6",
+	"Category": "",
+	"Description": "Demo project for the TelegraphKit plugin.",
+	"Modules": [
+		{
+			"Name": "TelegraphKitDemo",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "TelegraphKit",
+			"Enabled": true
+		}
+	]
+}
