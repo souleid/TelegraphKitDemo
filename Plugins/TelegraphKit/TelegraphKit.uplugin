@@ -1,0 +1,24 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1.0",
+	"FriendlyName": "TelegraphKit",
+	"Description": "Data-driven attack telegraph system. One shape definition drives both the ground decal and the hit query, so what the player sees is exactly what hits them.",
+	"Category": "Gameplay",
+	"CreatedBy": "Eunil Park",
+	"CreatedByURL": "https://souleid.github.io",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"CanContainContent": true,
+	"IsBetaVersion": false,
+	"IsExperimentalVersion": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "TelegraphKit",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}
