@@ -1,4 +1,4 @@
-#include "TelegraphTypes.h"
+﻿#include "TelegraphTypes.h"
 
 #include "DrawDebugHelpers.h"
 #include "Engine/OverlapResult.h"
@@ -191,8 +191,12 @@ void UTelegraphShapeLibrary::DrawDebugShape(
 	}
 
 	const FColor Color = DrawColor.ToFColor(true);
-	const bool bPersistent = (Duration <= 0.f);
 	const float LineThickness = 2.f;
+
+	// Duration <= 0 means this frame only, which is what a per-tick preview draw wants.
+	// Persistent lines would stack one full set per frame and never clear themselves.
+	const bool bPersistent = false;
+	const float LifeTime = (Duration > 0.f) ? Duration : -1.f;
 
 	// Trace the outline by walking the same predicate the hit test uses, so the debug
 	// draw cannot quietly disagree with the thing it is meant to verify.
@@ -221,7 +225,7 @@ void UTelegraphShapeLibrary::DrawDebugShape(
 				DrawDebugLine(World,
 					LocalToWorld(R * FMath::Cos(A0), R * FMath::Sin(A0)),
 					LocalToWorld(R * FMath::Cos(A1), R * FMath::Sin(A1)),
-					Color, bPersistent, Duration, 0, LineThickness);
+					Color, bPersistent, LifeTime, 0, LineThickness);
 			}
 		}
 		break;
@@ -239,14 +243,14 @@ void UTelegraphShapeLibrary::DrawDebugShape(
 			DrawDebugLine(World,
 				LocalToWorld(R * FMath::Cos(A0), R * FMath::Sin(A0)),
 				LocalToWorld(R * FMath::Cos(A1), R * FMath::Sin(A1)),
-				Color, bPersistent, Duration, 0, LineThickness);
+				Color, bPersistent, LifeTime, 0, LineThickness);
 		}
 
 		// The two edges back to the apex.
 		DrawDebugLine(World, LocalToWorld(0.f, 0.f), LocalToWorld(R * FMath::Cos(-Half), R * FMath::Sin(-Half)),
-			Color, bPersistent, Duration, 0, LineThickness);
+			Color, bPersistent, LifeTime, 0, LineThickness);
 		DrawDebugLine(World, LocalToWorld(0.f, 0.f), LocalToWorld(R * FMath::Cos(Half), R * FMath::Sin(Half)),
-			Color, bPersistent, Duration, 0, LineThickness);
+			Color, bPersistent, LifeTime, 0, LineThickness);
 		break;
 	}
 
@@ -263,7 +267,7 @@ void UTelegraphShapeLibrary::DrawDebugShape(
 
 		for (int32 i = 0; i < 4; ++i)
 		{
-			DrawDebugLine(World, Corners[i], Corners[(i + 1) % 4], Color, bPersistent, Duration, 0, LineThickness);
+			DrawDebugLine(World, Corners[i], Corners[(i + 1) % 4], Color, bPersistent, LifeTime, 0, LineThickness);
 		}
 		break;
 	}

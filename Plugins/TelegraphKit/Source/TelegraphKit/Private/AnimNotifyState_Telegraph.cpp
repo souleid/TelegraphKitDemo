@@ -1,8 +1,10 @@
 #include "AnimNotifyState_Telegraph.h"
 
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "TelegraphComponent.h"
+#include "TelegraphSettings.h"
 
 UAnimNotifyState_Telegraph::UAnimNotifyState_Telegraph()
 {
@@ -45,7 +47,7 @@ void UAnimNotifyState_Telegraph::NotifyBegin(
 	{
 		// TotalDuration is the length of the notify window, so the material's fill lines up
 		// with the bar the animator dragged. Stretch the bar, and the wind-up stretches with it.
-		Component->BeginTelegraph(this, Shape, Style, TotalDuration, Socket, LocalOffset);
+		Component->BeginTelegraph(this, Shape, Style, TotalDuration, Socket, LocalOffset, YawOffset);
 	}
 }
 
@@ -57,17 +59,43 @@ void UAnimNotifyState_Telegraph::NotifyTick(
 {
 	Super::NotifyTick(MeshComp, Animation, FrameDeltaTime, EventReference);
 
-	if (!bFollowOwner)
-	{
-		// Nothing to do. A stationary telegraph costs no CPU after it is placed - the fill
-		// animation runs entirely in the material.
-		return;
-	}
+	UTelegraphComponent* Component = nullptr;
 
-	if (UTelegraphComponent* Component = ResolveComponent(MeshComp))
+	if (bFollowOwner)
 	{
-		Component->UpdateTelegraph(this, Shape, Socket, LocalOffset);
+		Component = ResolveComponent(MeshComp);
+		if (Component)
+		{
+			Component->UpdateTelegraph(this, Shape, Socket, LocalOffset, YawOffset);
+		}
 	}
+	// Otherwise nothing to do: a stationary telegraph costs no CPU once placed, because
+	// the fill animation runs entirely in the material.
+
+#if ENABLE_DRAW_DEBUG
+	// Drawn every frame the telegraph is alive rather than once at the resolve, so the decal
+	// can be checked against the authoritative shape continuously instead of in one flash.
+	// Purely opt-in: this is a verification tool, not a substitute for the decal. Somewhere
+	// with no surface to project onto - a preview scene with the floor switched off - it is
+	// the only thing that shows, and then it still answers the timing question.
+	if (UTelegraphSettings::Get().bDrawDebugShapes)
+	{
+		if (!Component)
+		{
+			Component = ResolveComponent(MeshComp);
+		}
+
+		if (Component)
+		{
+			UTelegraphShapeLibrary::DrawDebugShape(
+				Component,
+				Shape,
+				Component->BuildOrigin(Socket, LocalOffset, YawOffset),
+				Style.Color,
+				/*Duration=*/0.f);
+		}
+	}
+#endif // ENABLE_DRAW_DEBUG
 }
 
 void UAnimNotifyState_Telegraph::NotifyEnd(

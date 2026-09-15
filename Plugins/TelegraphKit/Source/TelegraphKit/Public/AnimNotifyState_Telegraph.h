@@ -42,7 +42,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Telegraph")
 	FName Socket;
 
-	/** Extra offset in the anchor's local space. Handy for pushing a cone out in front of the boss. */
+	/**
+	 * Aim the shape off the anchor's forward, in degrees. Positive turns right.
+	 *
+	 * Only yaw is offered, because only yaw survives: a telegraph is a ground shape, so
+	 * pitch and roll are thrown away when the origin is built. A swing that comes in from
+	 * the side is aimed here, not by rotating the mesh.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Telegraph", meta = (UIMin = "-180.0", UIMax = "180.0"))
+	float YawOffset = 0.f;
+
+	/** Extra offset in the shape's own frame, applied after YawOffset. Pushes a cone out in front. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Telegraph")
 	FVector LocalOffset = FVector::ZeroVector;
 

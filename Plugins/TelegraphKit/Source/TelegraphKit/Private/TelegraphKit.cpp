@@ -1,5 +1,7 @@
 #include "TelegraphKit.h"
 
+DEFINE_LOG_CATEGORY(LogTelegraph);
+
 #define LOCTEXT_NAMESPACE "FTelegraphKitModule"
 
 void FTelegraphKitModule::StartupModule()
