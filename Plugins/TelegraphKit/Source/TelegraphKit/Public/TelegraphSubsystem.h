@@ -71,10 +71,13 @@ public:
 
 	/**
 	 * Show a telegraph and return a handle to it.
-	 * Duration is the wind-up the material animates over; it does not resolve anything
-	 * by itself - the caller decides when the attack lands.
+	 *
+	 * Duration is the whole window; it does not resolve anything by itself, the caller
+	 * decides when the attack lands. FillRatio is the fraction of that window the marking
+	 * spends filling - the remainder is time spent already full, which is where a material
+	 * can pulse to say the area is locked in.
 	 */
-	FTelegraphHandle Begin(const FTelegraphShape& Shape, const FTransform& Origin, float Duration, const FTelegraphStyle& Style);
+	FTelegraphHandle Begin(const FTelegraphShape& Shape, const FTransform& Origin, float Duration, float FillRatio, const FTelegraphStyle& Style);
 
 	/** Re-place a live telegraph. Used by attacks that track their target during the wind-up. */
 	void Move(const FTelegraphHandle& Handle, const FTransform& Origin);
@@ -88,6 +91,10 @@ public:
 	 * Reads the shape and transform the decal is currently drawn from, so the answer is
 	 * the one the player was shown. This is the pay-off for making FTelegraphShape the
 	 * single source of truth.
+	 *
+	 * Returns false for a stale handle, including one whose slot the concurrency cap gave
+	 * to a newer telegraph. A caller whose attack must land regardless keeps the shape and
+	 * origin itself and queries those, as UTelegraphComponent does.
 	 */
 	bool Resolve(
 		const FTelegraphHandle& Handle,

@@ -48,6 +48,7 @@ public:
 		const FTelegraphShape& Shape,
 		const FTelegraphStyle& Style,
 		float Duration,
+		float FillRatio,
 		FName Socket,
 		const FVector& LocalOffset,
 		float YawOffset);
@@ -55,12 +56,15 @@ public:
 	/** Re-place a live telegraph against the owner's current transform. */
 	void UpdateTelegraph(const UObject* Key, const FTelegraphShape& Shape, FName Socket, const FVector& LocalOffset, float YawOffset);
 
-	/** Take the telegraph down, optionally running the hit query first. */
+	/**
+	 * Take the telegraph down, optionally running the hit query first.
+	 * The query runs even if the concurrency cap already took the decal away.
+	 */
 	void EndTelegraph(const UObject* Key, bool bResolve);
 
 	/** Blueprint-facing one-shot: show a shape for Duration, then resolve. */
 	UFUNCTION(BlueprintCallable, Category = "Telegraph")
-	void PlayTelegraph(const FTelegraphShape& Shape, const FTelegraphStyle& Style, float Duration, FName Socket, float YawOffset = 0.f);
+	void PlayTelegraph(const FTelegraphShape& Shape, const FTelegraphStyle& Style, float Duration, FName Socket, float YawOffset = 0.f, float FillRatio = 0.75f);
 
 	/**
 	 * Shape origin for this owner: socket transform when named, actor transform otherwise,
@@ -72,11 +76,27 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	void ResolveInternal(const FTelegraphHandle& Handle);
+	/**
+	 * Everything needed to land a telegraph, kept here rather than only in the subsystem.
+	 *
+	 * The subsystem's slot is a rendering resource and the concurrency cap can hand it to a
+	 * newer telegraph before this one lands. The handle then goes stale, but the attack is
+	 * still swinging and must still hit. So the component keeps the shape and origin it gave
+	 * the subsystem, updates the origin on every move, and resolves from this copy. It is the
+	 * same footprint the decal was drawn from for as long as the decal was up.
+	 */
+	struct FActiveTelegraph
+	{
+		FTelegraphHandle Handle;
+		FTelegraphShape Shape;
+		FTransform Origin = FTransform::Identity;
+	};
+
+	void ResolveInternal(const FActiveTelegraph& Telegraph);
 
 	/** Live telegraphs, keyed by whoever started them. */
-	TMap<TWeakObjectPtr<const UObject>, FTelegraphHandle> ActiveTelegraphs;
+	TMap<TWeakObjectPtr<const UObject>, FActiveTelegraph> ActiveTelegraphs;
 
 	FTimerHandle OneShotTimer;
-	FTelegraphHandle OneShotHandle;
+	TOptional<FActiveTelegraph> OneShot;
 };
