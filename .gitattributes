@@ -81,3 +81,7 @@
 # Shader Cache
 *.ushaderbytecode filter=lfs diff=lfs merge=lfs -text
 *.ushadercode filter=lfs diff=lfs merge=lfs -text
+# README images stay ordinary blobs so GitHub renders them inline.
+Docs/*.jpg -filter -diff -merge -text
+Docs/*.png -filter -diff -merge -text
+Docs/*.gif -filter -diff -merge -text
