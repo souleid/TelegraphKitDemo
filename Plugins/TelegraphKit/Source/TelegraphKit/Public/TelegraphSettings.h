@@ -34,7 +34,8 @@ public:
 	 * hoping the content never gets busy.
 	 *
 	 * Over the cap, the oldest live telegraph is recycled. Its gameplay resolve still runs;
-	 * only the marking disappears early.
+	 * only the marking disappears early. UTelegraphComponent keeps its own copy of each
+	 * shape and origin for exactly this case, so callers that go through it need do nothing.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Budget", meta = (ClampMin = "1", ClampMax = "256"))
 	int32 MaxConcurrentTelegraphs = 24;

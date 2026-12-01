@@ -47,7 +47,7 @@ void UAnimNotifyState_Telegraph::NotifyBegin(
 	{
 		// TotalDuration is the length of the notify window, so the material's fill lines up
 		// with the bar the animator dragged. Stretch the bar, and the wind-up stretches with it.
-		Component->BeginTelegraph(this, Shape, Style, TotalDuration, Socket, LocalOffset, YawOffset);
+		Component->BeginTelegraph(this, Shape, Style, TotalDuration, FillRatio, Socket, LocalOffset, YawOffset);
 	}
 }
 

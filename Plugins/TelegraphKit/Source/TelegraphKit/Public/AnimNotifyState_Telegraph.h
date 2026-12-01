@@ -57,6 +57,19 @@ public:
 	FVector LocalOffset = FVector::ZeroVector;
 
 	/**
+	 * Fraction of the notify window the marking spends filling. The rest is spent already
+	 * full, which is the material's cue to pulse.
+	 *
+	 * The point of the split is that the moment a player has to be clear of the ground is
+	 * not the moment the animation connects - there is a beat in between where the outcome
+	 * is already decided and the boss is still swinging. Sizing that beat is most of what
+	 * makes an attack feel fair rather than cheap, and the person sizing it should be the
+	 * one who authored the swing.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Telegraph", meta = (ClampMin = "0.05", ClampMax = "1.0"))
+	float FillRatio = 0.75f;
+
+	/**
 	 * Re-place the shape every frame so it follows the boss as it turns.
 	 *
 	 * Off is usually the better answer: a marking that keeps chasing the player cannot be

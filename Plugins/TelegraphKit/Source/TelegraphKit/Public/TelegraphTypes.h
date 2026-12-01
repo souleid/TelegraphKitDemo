@@ -7,7 +7,11 @@
 
 class UMaterialInstanceDynamic;
 
-UENUM(BlueprintType)
+// ScriptName because Python strips the E and F prefixes, and this enum and FTelegraphShape
+// would both come out as TelegraphShape. Only one of them can own that name in the unreal
+// module, and the editor's MCP toolsets run through Python. The struct keeps the plain name because it
+// is the one scripts handle most.
+UENUM(BlueprintType, meta = (ScriptName = "TelegraphShapeType"))
 enum class ETelegraphShape : uint8
 {
 	/** Filled circle centred on the origin. */

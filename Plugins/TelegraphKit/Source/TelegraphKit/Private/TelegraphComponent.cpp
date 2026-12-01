@@ -3,6 +3,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "TelegraphSettings.h"
 #include "TimerManager.h"
 
 UTelegraphComponent::UTelegraphComponent()
@@ -14,14 +15,17 @@ void UTelegraphComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (UTelegraphSubsystem* Subsystem = UTelegraphSubsystem::Get(this))
 	{
-		for (const TPair<TWeakObjectPtr<const UObject>, FTelegraphHandle>& Pair : ActiveTelegraphs)
+		for (const TPair<TWeakObjectPtr<const UObject>, FActiveTelegraph>& Pair : ActiveTelegraphs)
 		{
-			Subsystem->End(Pair.Value);
+			Subsystem->End(Pair.Value.Handle);
 		}
-		Subsystem->End(OneShotHandle);
+		if (OneShot.IsSet())
+		{
+			Subsystem->End(OneShot->Handle);
+		}
 	}
 	ActiveTelegraphs.Reset();
-	OneShotHandle.Reset();
+	OneShot.Reset();
 
 	if (UWorld* World = GetWorld())
 	{
@@ -73,6 +77,7 @@ FTelegraphHandle UTelegraphComponent::BeginTelegraph(
 	const FTelegraphShape& Shape,
 	const FTelegraphStyle& Style,
 	float Duration,
+	float FillRatio,
 	FName Socket,
 	const FVector& LocalOffset,
 	float YawOffset)
@@ -86,26 +91,34 @@ FTelegraphHandle UTelegraphComponent::BeginTelegraph(
 	}
 
 	// A montage restarting on the same actor should replace its telegraph, not stack one.
-	if (FTelegraphHandle* Existing = ActiveTelegraphs.Find(Key))
+	if (const FActiveTelegraph* Existing = ActiveTelegraphs.Find(Key))
 	{
-		Subsystem->End(*Existing);
+		Subsystem->End(Existing->Handle);
 	}
 
-	Handle = Subsystem->Begin(Shape, BuildOrigin(Socket, LocalOffset, YawOffset), Duration, Style);
-	ActiveTelegraphs.Add(Key, Handle);
-	return Handle;
+	FActiveTelegraph& Telegraph = ActiveTelegraphs.Add(Key);
+	Telegraph.Shape = Shape;
+	Telegraph.Origin = BuildOrigin(Socket, LocalOffset, YawOffset);
+	Telegraph.Handle = Subsystem->Begin(Telegraph.Shape, Telegraph.Origin, Duration, FillRatio, Style);
+	return Telegraph.Handle;
 }
 
 void UTelegraphComponent::UpdateTelegraph(const UObject* Key, const FTelegraphShape& Shape, FName Socket, const FVector& LocalOffset, float YawOffset)
 {
-	UTelegraphSubsystem* Subsystem = UTelegraphSubsystem::Get(this);
-	const FTelegraphHandle* Handle = Key ? ActiveTelegraphs.Find(Key) : nullptr;
-	if (!Subsystem || !Handle)
+	FActiveTelegraph* Telegraph = Key ? ActiveTelegraphs.Find(Key) : nullptr;
+	if (!Telegraph)
 	{
 		return;
 	}
 
-	Subsystem->Move(*Handle, BuildOrigin(Socket, LocalOffset, YawOffset));
+	// The record moves even when the decal is gone, so a tracking attack that lost its
+	// marking to the cap still lands where the boss is now aiming.
+	Telegraph->Origin = BuildOrigin(Socket, LocalOffset, YawOffset);
+
+	if (UTelegraphSubsystem* Subsystem = UTelegraphSubsystem::Get(this))
+	{
+		Subsystem->Move(Telegraph->Handle, Telegraph->Origin);
+	}
 }
 
 void UTelegraphComponent::EndTelegraph(const UObject* Key, bool bResolve)
@@ -116,46 +129,44 @@ void UTelegraphComponent::EndTelegraph(const UObject* Key, bool bResolve)
 		return;
 	}
 
-	FTelegraphHandle Handle;
-	if (!ActiveTelegraphs.RemoveAndCopyValue(Key, Handle))
+	FActiveTelegraph Telegraph;
+	if (!ActiveTelegraphs.RemoveAndCopyValue(Key, Telegraph))
 	{
 		return;
 	}
 
 	if (bResolve)
 	{
-		ResolveInternal(Handle);
+		ResolveInternal(Telegraph);
 	}
 
-	Subsystem->End(Handle);
+	Subsystem->End(Telegraph.Handle);
 }
 
-void UTelegraphComponent::ResolveInternal(const FTelegraphHandle& Handle)
+void UTelegraphComponent::ResolveInternal(const FActiveTelegraph& Telegraph)
 {
-	UTelegraphSubsystem* Subsystem = UTelegraphSubsystem::Get(this);
-	if (!Subsystem || !Subsystem->IsAlive(Handle))
-	{
-		return;
-	}
-
 	TArray<AActor*> Ignored;
 	if (bIgnoreOwner && GetOwner())
 	{
 		Ignored.Add(GetOwner());
 	}
 
-	// Read the shape back off the subsystem rather than rebuilding it: listeners need the
-	// footprint the player was actually shown, including any edits made mid wind-up.
-	const FTelegraphShape* ResolvedShape = Subsystem->GetShape(Handle);
-
+	// Resolve from the component's own copy, not from the subsystem's slot. While the decal
+	// is up the two hold the same shape and origin, so listeners still get the footprint the
+	// player was shown. Once the cap has recycled the slot, only this copy is left, and the
+	// attack has to land anyway: the cap is a rendering budget and must not change who gets hit.
 	TArray<AActor*> HitActors;
-	if (ResolvedShape && Subsystem->Resolve(Handle, QueryChannel, Ignored, HitActors))
+	UTelegraphShapeLibrary::QueryOverlappingActors(this, Telegraph.Shape, Telegraph.Origin, QueryChannel, Ignored, HitActors);
+
+	if (UTelegraphSettings::Get().bDrawDebugShapes)
 	{
-		OnTelegraphResolved.Broadcast(HitActors, *ResolvedShape);
+		UTelegraphShapeLibrary::DrawDebugShape(this, Telegraph.Shape, Telegraph.Origin, FLinearColor::Red, 1.f);
 	}
+
+	OnTelegraphResolved.Broadcast(HitActors, Telegraph.Shape);
 }
 
-void UTelegraphComponent::PlayTelegraph(const FTelegraphShape& Shape, const FTelegraphStyle& Style, float Duration, FName Socket, float YawOffset)
+void UTelegraphComponent::PlayTelegraph(const FTelegraphShape& Shape, const FTelegraphStyle& Style, float Duration, FName Socket, float YawOffset, float FillRatio)
 {
 	UWorld* World = GetWorld();
 	UTelegraphSubsystem* Subsystem = UTelegraphSubsystem::Get(this);
@@ -164,20 +175,36 @@ void UTelegraphComponent::PlayTelegraph(const FTelegraphShape& Shape, const FTel
 		return;
 	}
 
-	Subsystem->End(OneShotHandle);
-	OneShotHandle = Subsystem->Begin(Shape, BuildOrigin(Socket, FVector::ZeroVector, YawOffset), Duration, Style);
+	if (OneShot.IsSet())
+	{
+		Subsystem->End(OneShot->Handle);
+	}
+
+	FActiveTelegraph& Telegraph = OneShot.Emplace();
+	Telegraph.Shape = Shape;
+	Telegraph.Origin = BuildOrigin(Socket, FVector::ZeroVector, YawOffset);
+	Telegraph.Handle = Subsystem->Begin(Telegraph.Shape, Telegraph.Origin, Duration, FillRatio, Style);
 
 	World->GetTimerManager().ClearTimer(OneShotTimer);
 	World->GetTimerManager().SetTimer(
 		OneShotTimer,
 		FTimerDelegate::CreateWeakLambda(this, [this]()
 		{
-			ResolveInternal(OneShotHandle);
+			if (!OneShot.IsSet())
+			{
+				return;
+			}
+
+			// Taken out before resolving, so a listener that starts the next one-shot from
+			// OnTelegraphResolved does not have it ended along with this one.
+			const FActiveTelegraph Landed = OneShot.GetValue();
+			OneShot.Reset();
+
+			ResolveInternal(Landed);
 			if (UTelegraphSubsystem* Sub = UTelegraphSubsystem::Get(this))
 			{
-				Sub->End(OneShotHandle);
+				Sub->End(Landed.Handle);
 			}
-			OneShotHandle.Reset();
 		}),
 		FMath::Max(Duration, KINDA_SMALL_NUMBER),
 		/*bLoop=*/false);

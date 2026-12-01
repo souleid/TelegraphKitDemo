@@ -167,6 +167,7 @@ FTelegraphHandle UTelegraphSubsystem::Begin(
 	const FTelegraphShape& Shape,
 	const FTransform& Origin,
 	float Duration,
+	float FillRatio,
 	const FTelegraphStyle& Style)
 {
 	FTelegraphHandle Handle;
@@ -234,8 +235,17 @@ FTelegraphHandle UTelegraphSubsystem::Begin(
 	if (Slot.MID)
 	{
 		UTelegraphShapeLibrary::ApplyToMaterial(Slot.MID, Slot.Shape);
-		UTelegraphShapeLibrary::ApplyTimingToMaterial(Slot.MID, Slot.StartTime, Slot.Duration);
 		Slot.MID->SetVectorParameterValue(TelegraphMaterialParams::Color, Style.Color);
+
+		// The material is told how long the fill takes, not how long the telegraph lives.
+		// Progress then reaches 1 early and saturates there, and that plateau is the
+		// "locked in, about to land" phase a material can pulse through. The gap between
+		// the moment the player had to be clear and the moment the animation actually
+		// connects is most of what makes an attack feel fair, so it is worth a knob.
+		UTelegraphShapeLibrary::ApplyTimingToMaterial(
+			Slot.MID,
+			Slot.StartTime,
+			Slot.Duration * FMath::Clamp(FillRatio, 0.05f, 1.f));
 	}
 
 	PlaceDecal(Slot);
