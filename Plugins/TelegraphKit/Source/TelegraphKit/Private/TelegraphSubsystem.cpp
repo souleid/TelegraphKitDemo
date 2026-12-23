@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TelegraphKit.h"
 #include "TelegraphSettings.h"
 
@@ -55,10 +56,21 @@ bool UTelegraphSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 	return World->IsGameWorld() || World->WorldType == EWorldType::EditorPreview;
 }
 
+void UTelegraphSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	// Load the default material now, while the world is being set up, instead of on the
+	// first Begin. See DefaultMaterial in the header for why.
+	TRACE_CPUPROFILER_EVENT_SCOPE(TelegraphKit_PreloadMaterial);
+	DefaultMaterial = Cast<UMaterialInterface>(UTelegraphSettings::Get().DefaultDecalMaterial.TryLoad());
+}
+
 void UTelegraphSubsystem::Deinitialize()
 {
 	Slots.Reset();
 	PoolActor = nullptr;
+	DefaultMaterial = nullptr;
 	ActiveCount = 0;
 
 	Super::Deinitialize();
@@ -170,6 +182,11 @@ FTelegraphHandle UTelegraphSubsystem::Begin(
 	float FillRatio,
 	const FTelegraphStyle& Style)
 {
+	// Covers slot acquisition and, the first time a slot is used, the decal and MID creation.
+	// The first trace of this scope found the cost somewhere else: almost all of it was the
+	// default material being loaded here on the first call. That load now runs in Initialize.
+	TRACE_CPUPROFILER_EVENT_SCOPE(TelegraphKit_Begin);
+
 	FTelegraphHandle Handle;
 
 	UWorld* World = GetWorld();
@@ -199,10 +216,18 @@ FTelegraphHandle UTelegraphSubsystem::Begin(
 	}
 
 	const UTelegraphSettings& Settings = UTelegraphSettings::Get();
+	// An override still loads on first use. Nothing in the demo sets one; a style that does
+	// should have its material loaded with the attack's other assets.
 	UMaterialInterface* SourceMaterial = Style.MaterialOverride.LoadSynchronous();
 	if (!SourceMaterial)
 	{
-		SourceMaterial = Cast<UMaterialInterface>(Settings.DefaultDecalMaterial.TryLoad());
+		// Normally loaded in Initialize already. Trying again only if that failed keeps a bad
+		// path reporting through the warning below rather than going quiet.
+		if (!DefaultMaterial)
+		{
+			DefaultMaterial = Cast<UMaterialInterface>(Settings.DefaultDecalMaterial.TryLoad());
+		}
+		SourceMaterial = DefaultMaterial;
 	}
 
 	if (!SourceMaterial)

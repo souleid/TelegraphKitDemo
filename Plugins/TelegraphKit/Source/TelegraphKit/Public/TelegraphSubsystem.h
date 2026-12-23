@@ -65,6 +65,7 @@ class TELEGRAPHKIT_API UTelegraphSubsystem : public UWorldSubsystem
 
 public:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
 	static UTelegraphSubsystem* Get(const UObject* WorldContextObject);
@@ -137,6 +138,18 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<AActor> PoolActor = nullptr;
+
+	/**
+	 * Project default decal material, loaded once in Initialize.
+	 *
+	 * Begin used to resolve it through the soft path on every call. A trace showed what that
+	 * cost: the first telegraph of a fight loaded the material on the game thread
+	 * (FlushAsyncLoading, about 29 ms in an editor build), which landed as a hitch in the
+	 * middle of the boss's first attack. Initialize runs while the world is being set up,
+	 * so the load moves into level loading, where a stall is expected.
+	 */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> DefaultMaterial = nullptr;
 
 	TArray<FSlot> Slots;
 

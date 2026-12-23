@@ -3,6 +3,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TelegraphSettings.h"
 #include "TimerManager.h"
 
@@ -156,7 +157,11 @@ void UTelegraphComponent::ResolveInternal(const FActiveTelegraph& Telegraph)
 	// player was shown. Once the cap has recycled the slot, only this copy is left, and the
 	// attack has to land anyway: the cap is a rendering budget and must not change who gets hit.
 	TArray<AActor*> HitActors;
-	UTelegraphShapeLibrary::QueryOverlappingActors(this, Telegraph.Shape, Telegraph.Origin, QueryChannel, Ignored, HitActors);
+	{
+		// The hit test alone. The broadcast below runs game code, so it stays outside.
+		TRACE_CPUPROFILER_EVENT_SCOPE(TelegraphKit_ResolveQuery);
+		UTelegraphShapeLibrary::QueryOverlappingActors(this, Telegraph.Shape, Telegraph.Origin, QueryChannel, Ignored, HitActors);
+	}
 
 	if (UTelegraphSettings::Get().bDrawDebugShapes)
 	{
